@@ -863,7 +863,7 @@ namespace ATISPlugin
 
                 await linked;
 
-                MMI.InvokeOnGUI(delegate ()
+                GuiThread.Run(() =>
                 {
                     try
                     {

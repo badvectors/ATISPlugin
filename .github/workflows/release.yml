@@ -77,6 +77,18 @@ jobs:
 
           "VATSYS_BIN=$($exe.DirectoryName)" >> $env:GITHUB_ENV
 
+      # vatSysToolbox comes from GitHub Packages, which needs a token even to read. TOOLBOX_PACKAGES_TOKEN is a
+      # classic personal access token with only the read:packages scope. It's written to this runner's copy of
+      # nuget.config, never to the repository.
+      - name: Sign in to the vatSysToolbox feed
+        if: steps.version.outputs.release == 'true'
+        env:
+          TOOLBOX_PACKAGES_TOKEN: ${{ secrets.TOOLBOX_PACKAGES_TOKEN }}
+        run: |
+          if (-not $env:TOOLBOX_PACKAGES_TOKEN) { throw 'The TOOLBOX_PACKAGES_TOKEN secret isn''t set.' }
+          dotnet nuget update source YuKitsune --configfile nuget.config --username '${{ github.repository_owner }}' --password $env:TOOLBOX_PACKAGES_TOKEN --store-password-in-clear-text
+          if ($LASTEXITCODE -ne 0) { throw 'Signing in to the vatSysToolbox feed failed.' }
+
       - name: Build
         if: steps.version.outputs.release == 'true'
         run: |

@@ -160,7 +160,7 @@ namespace ATISPlugin
                 {
                     try
                     {
-                        MMI.InvokeOnGUI(delegate () { UpdateMetar(metar); });
+                        GuiThread.Run(() => { UpdateMetar(metar); });
                     }
                     catch
                     {
@@ -173,7 +173,7 @@ namespace ATISPlugin
                 {
                     try
                     {
-                        MMI.InvokeOnGUI(delegate () { CheckTimedUpdates(); });
+                        GuiThread.Run(() => { CheckTimedUpdates(); });
                     }
                     catch
                     {
@@ -200,6 +200,9 @@ namespace ATISPlugin
                 MET.Instance.ProductsChanged += METARChanged;
 
                 Network.OnlineATCChanged += Network_OnlineATCChanged;
+
+                // Messages from other plugins, once there's an editor and ATIS for them. Silent if it can't start.
+                try { PluginMessages.Start(); } catch { }
             }
             catch (Exception ex)
             {
@@ -235,7 +238,7 @@ namespace ATISPlugin
         {
             try
             {
-                MMI.InvokeOnGUI(delegate () { UpdateMetar(e); });
+                GuiThread.Run(() => { UpdateMetar(e); });
             }
             catch (Exception ex)
             {
@@ -463,7 +466,7 @@ namespace ATISPlugin
         {
             try
             {
-                MMI.InvokeOnGUI(delegate () { CheckTimedUpdates(); });
+                GuiThread.Run(() => { CheckTimedUpdates(); });
             }
             catch (Exception ex)
             {
@@ -529,7 +532,7 @@ namespace ATISPlugin
         {
             try
             {
-                MMI.InvokeOnGUI(delegate () { CheckZuluContacts(); });
+                GuiThread.Run(() => { CheckZuluContacts(); });
             }
             catch (Exception ex)
             {
@@ -609,7 +612,7 @@ namespace ATISPlugin
         {
             try
             {
-                MMI.InvokeOnGUI(delegate () { UpdateFrequencies(); });
+                GuiThread.Run(() => { UpdateFrequencies(); });
             }
             catch (Exception ex)
             {
@@ -656,7 +659,7 @@ namespace ATISPlugin
         {
             try
             {
-                MMI.InvokeOnGUI(async delegate ()
+                GuiThread.Run(async () =>
                 {
                     try
                     {
@@ -779,6 +782,27 @@ namespace ATISPlugin
             }
         }
 
+        // Asked for by another plugin (on the GUI thread): opens the editor, at the airport's ATIS if one is held.
+        // An airport this plugin doesn't hold just opens the editor as the menu item does.
+        internal static void OpenEditor(string icao)
+        {
+            try
+            {
+                ShowEditorWindow();
+
+                var atis = string.IsNullOrWhiteSpace(icao) ? null :
+                    AllATIS.FirstOrDefault(x => string.Equals(x.ICAO, icao.Trim(), StringComparison.OrdinalIgnoreCase));
+
+                // Queued after the window is shown (which is queued too), so the editor's first load, which starts
+                // on ATIS 1, comes before the switch to this one.
+                if (atis != null) GuiThread.Run(() => Editor?.RefreshEvent?.Invoke(null, new RefreshEventArgs(atis.Number)));
+            }
+            catch
+            {
+                // Another plugin's request: the controller can still open the editor from the menu.
+            }
+        }
+
         private static bool IsEditorOpen() => Editor != null && !Editor.IsDisposed && Editor.Visible;
 
         private static void ShowEditorWindow()
@@ -800,7 +824,7 @@ namespace ATISPlugin
 
             try
             {
-                MMI.InvokeOnGUI(delegate ()
+                GuiThread.Run(() =>
                 {
                     Editor.Show(mainForm);
 
@@ -826,6 +850,8 @@ namespace ATISPlugin
         public void Dispose()
         {
             Disposed = true;
+
+            try { PluginMessages.Stop(); } catch { }
 
             try
             {

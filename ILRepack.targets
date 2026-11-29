@@ -1,0 +1,26 @@
+<Project>
+	<!-- Merges vatSysToolbox and the packages it needs into ATISPlugin.dll, as the toolbox requires. vatSys loads
+	     older copies of some of them itself (e.g. System.Text.Json 5), and other plugins may use another toolbox
+	     version, so they mustn't be loaded from the plugin folder. Merged, they're internal to this DLL and can't
+	     clash. Newtonsoft.Json and NAudio stay separate files, as the datasets already ship them. -->
+	<Target Name="ILRepacker" AfterTargets="Build">
+		<ItemGroup>
+			<RepackAssemblies Include="@(ReferenceCopyLocalPaths)"
+				Condition="'%(Extension)' == '.dll' and '%(ReferenceCopyLocalPaths.NuGetPackageId)' != 'Newtonsoft.Json' and '%(ReferenceCopyLocalPaths.NuGetPackageId)' != 'NAudio.Core' and '%(ReferenceCopyLocalPaths.NuGetPackageId)' != 'NAudio.WinMM'" />
+			<InputAssemblies Include="$(TargetPath)" />
+			<InputAssemblies Include="@(RepackAssemblies)" />
+			<RepackedFiles Include="@(RepackAssemblies->'$(OutDir)%(Filename).dll');@(RepackAssemblies->'$(OutDir)%(Filename).xml');@(RepackAssemblies->'$(OutDir)%(Filename).pdb')" />
+		</ItemGroup>
+
+		<ILRepack
+			Parallel="true"
+			Internalize="true"
+			DebugInfo="true"
+			TargetKind="Dll"
+			InputAssemblies="@(InputAssemblies)"
+			LibraryPath="$(OutDir);$(VatSysBin)"
+			OutputFile="$(TargetPath)" />
+
+		<Delete Files="@(RepackedFiles)" />
+	</Target>
+</Project>
