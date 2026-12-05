@@ -886,6 +886,16 @@ namespace ATISPlugin
 
                             if (window.Result == StartWindow.Choice.Broadcast)
                             {
+                                // The edits pending so far were made against the empty ATIS (mostly the METAR
+                                // suggested into it), which the saved one now replaces as it was, crosswind
+                                // components and all. Only what the METAR changes since is suggested on top.
+                                if (control == Control)
+                                {
+                                    Saves.Clear();
+
+                                    RefreshForm_ResetColours();
+                                }
+
                                 control.BroadcastSaved(saved);
 
                                 FollowControlVoice(control);
