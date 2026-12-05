@@ -246,7 +246,9 @@ namespace ATISPlugin
 
             if (ID == 'Z')
             {
-                ComboBoxLetter.SelectedIndex = 0;
+                // A Zulu ATIS keeps Z, which isn't in the list: selecting the first letter would give it A. A new
+                // ATIS (also Z until it has a letter) starts on the first.
+                ComboBoxLetter.SelectedIndex = Control.IsZulu ? -1 : 0;
 
                 return;
             }
@@ -2458,6 +2460,9 @@ namespace ATISPlugin
             if (!(sender is DropDownBox comboBox)) return;
 
             if (comboBox.SelectedIndex == -1) return;
+
+            // A Zulu ATIS stays Z until it's switched back to a normal ATIS, whatever the list is set to.
+            if (Control.IsZulu) return;
 
             string selectedLetter = comboBox.Items[comboBox.SelectedIndex];
 

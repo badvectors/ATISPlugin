@@ -526,6 +526,9 @@ namespace ATISPlugin
 
             ZuluBefore = null;
 
+            // A Zulu ATIS is always Z: a contact update or any other edit doesn't move it on.
+            if (IsZulu) id = 'Z';
+
             // Saved again with the same letter (not broadcast in between), it still hasn't gone out.
             if (id != ID) LetterBroadcast = false;
 
