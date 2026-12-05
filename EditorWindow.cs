@@ -246,7 +246,9 @@ namespace ATISPlugin
 
             if (ID == 'Z')
             {
-                ComboBoxLetter.SelectedIndex = 0;
+                // A Zulu ATIS keeps Z, which isn't in the list: selecting the first letter would give it A. A new
+                // ATIS (also Z until it has a letter) starts on the first.
+                ComboBoxLetter.SelectedIndex = Control.IsZulu ? -1 : 0;
 
                 return;
             }
@@ -882,7 +884,12 @@ namespace ATISPlugin
                             // Deleted while the window was open.
                             if (control.OfferedSaved != saved) return;
 
-                            if (window.Result == StartWindow.Choice.Broadcast) control.BroadcastSaved(saved);
+                            if (window.Result == StartWindow.Choice.Broadcast)
+                            {
+                                control.BroadcastSaved(saved);
+
+                                FollowControlVoice(control);
+                            }
                             else control.StartFresh(saved);
                         }
                         finally
@@ -2454,6 +2461,9 @@ namespace ATISPlugin
 
             if (comboBox.SelectedIndex == -1) return;
 
+            // A Zulu ATIS stays Z until it's switched back to a normal ATIS, whatever the list is set to.
+            if (Control.IsZulu) return;
+
             string selectedLetter = comboBox.Items[comboBox.SelectedIndex];
 
             var ok = Char.TryParse(selectedLetter, out Char selectedChar);
@@ -2581,17 +2591,30 @@ namespace ATISPlugin
             ButtonSave.Enabled = true;
             ButtonCancel.Enabled = true;
 
-            if (VoiceName == Plugin.ManualVoiceName)
-            {
-                ComboBoxRate.Visible = false;
-                ButtonRecord.Visible = true;
-            }
-            else
-            {
-                ComboBoxRate.Visible = true;
-                ButtonRecord.Visible = false;
-            }
+            ShowVoiceOptions();
         });
+
+        // Speech rate for a text-to-speech voice, the record button for a manual recording.
+        private void ShowVoiceOptions()
+        {
+            var manual = VoiceName == Plugin.ManualVoiceName;
+
+            ComboBoxRate.Visible = !manual;
+            ButtonRecord.Visible = manual;
+        }
+
+        // Takes up the voice the ATIS changed to by itself (a saved ATIS is read with text to speech), so it isn't
+        // shown as an edit, or put back to the old voice on the next save.
+        private void FollowControlVoice(ATISControl control)
+        {
+            if (control != Control || control.VoiceName == VoiceName) return;
+
+            VoiceName = control.VoiceName;
+
+            ComboBoxVoice.SelectedIndex = ComboBoxVoice.Items.IndexOf(VoiceName);
+
+            ShowVoiceOptions();
+        }
 
         private void ComboBoxRate_SelectedIndexChanged(object sender, EventArgs e) => Safely("change the speech rate", () =>
         {
