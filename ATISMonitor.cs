@@ -57,10 +57,9 @@ namespace ATISPlugin
         private static readonly PropertyInfo StationTransceiversProperty = typeof(VSCSFrequency).GetProperty("StationTransceivers", Any);
         private static readonly MethodInfo UpdateFrequencies = typeof(AFV).GetMethod("UpdateFrequencies", Any, null, Type.EmptyTypes, null);
 
-        // The cells the buttons take on the Setup page, as (column, row) from the page's first column. vatSys's
-        // Monitor ATIS button is the first; the rest are free on that page and inside the three columns it already
-        // uses, so the VSCS needs no more room.
-        private static readonly Point[] Cells = { new Point(0, 3), new Point(1, 3), new Point(2, 3), new Point(2, 2) };
+        // The cells the buttons take on the Setup page, as (column, row) from the page's first column: one line, left
+        // to right, along the bottom row from where vatSys's Monitor ATIS button is. The rest of that row is free.
+        private static readonly Point[] Cells = { new Point(0, 3), new Point(1, 3), new Point(2, 3), new Point(3, 3) };
 
         private readonly Timer Timer = new Timer { Interval = 250 };
         private readonly Func<int, ATISControl> GetATIS;
