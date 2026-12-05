@@ -300,11 +300,13 @@ namespace ATISPlugin
                 int row = Cells[i].Y;
 
                 button.Tag = atis.Index;
-                button.Bounds = new Rectangle(
+                var cell = new Rectangle(
                     padding.Left + column * (width + padding.Horizontal),
                     padding.Top + row * (height + padding.Vertical),
                     width, height);
-                button.Set($"{control?.ICAO} {control?.ID}".Trim(), "Monitor ATIS", Monitored == atis.Index, lockout);
+                cell.Inflate(VSCSButton.Overhang, VSCSButton.Overhang);
+                button.Bounds = cell;
+                button.Set($"{control?.ICAO} {control?.ID}".Trim(), "Monitor", Monitored == atis.Index, lockout);
                 button.Visible = true;
                 button.BringToFront();
             }
