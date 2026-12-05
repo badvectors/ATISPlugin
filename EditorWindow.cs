@@ -886,6 +886,16 @@ namespace ATISPlugin
 
                             if (window.Result == StartWindow.Choice.Broadcast)
                             {
+                                // The edits pending so far were made against the empty ATIS (mostly the METAR
+                                // suggested into it), which the saved one now replaces as it was, crosswind
+                                // components and all. Only what the METAR changes since is suggested on top.
+                                if (control == Control)
+                                {
+                                    Saves.Clear();
+
+                                    RefreshForm_ResetColours();
+                                }
+
                                 control.BroadcastSaved(saved);
 
                                 FollowControlVoice(control);
@@ -1352,31 +1362,6 @@ namespace ATISPlugin
             if (IsHandleCreated && WindowState != FormWindowState.Minimized) BeginInvoke(new Action(ApplyWindowSize));
         }
 
-        private readonly ToolTip LinkedToolTip = new ToolTip { InitialDelay = 200, AutoPopDelay = 15000 };
-
-        // A field suggested from another airport's ATIS says why when its name is pointed at, e.g.
-        // "From YPPH ATIS K (ozserver): RWY 03 FOR ARR".
-        private void RefreshForm_LinkedReasons()
-        {
-            string Reason(string field) =>
-                field != null && Control.LinkedReasons.TryGetValue(field, out var reason) && !string.IsNullOrWhiteSpace(reason)
-                    ? $"From {reason}" : null;
-
-            for (var number = 1; number <= 12; number++)
-            {
-                var line = Control.Lines.FirstOrDefault(x => x.Number == number);
-
-                var suggested = line != null && Control.SuggestedLines.Any(x => x.Name == line.Name);
-
-                var text = suggested ? Reason(line.Name) : null;
-
-                LinkedToolTip.SetToolTip(GetLabel(number), text);
-                LinkedToolTip.SetToolTip(GetTextBox(number), text);
-            }
-
-            LinkedToolTip.SetToolTip(LabelMode, Control.SuggestedMode != null ? Reason("MODE") : null);
-        }
-
         private Label GetLabel(int number)
         {
             switch (number)
@@ -1788,8 +1773,6 @@ namespace ATISPlugin
 
             LabelMETAR.Text = Control.METARRaw;
 
-            LinkedToolTip.SetToolTip(LabelMETAR, string.IsNullOrWhiteSpace(Control.METARRaw) || Control.METARSource == null ? null : $"From {Control.METARSource}");
-
             if (Control.HasUpdates && ID != Control.ID)
             {
                 LabelATIS.ForeColor = Colours.GetColour(Colours.Identities.Warning);
@@ -1967,8 +1950,6 @@ namespace ATISPlugin
                         break;
                 }
             }
-
-            RefreshForm_LinkedReasons();
 
             if (Edits)
             {
