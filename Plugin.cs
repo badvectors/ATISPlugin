@@ -112,6 +112,9 @@ namespace ATISPlugin
 
         public static List<VSCSFrequency> Frequencies { get; set; } = new List<VSCSFrequency>();
 
+        // The VSCS's Monitor buttons, one per ATIS on air.
+        private static ATISMonitor Monitor;
+
         public Plugin()
         {
             // Stay inactive on profiles without an ATIS.xml in their dataset.
@@ -198,6 +201,13 @@ namespace ATISPlugin
 
                 // Only once the ATIS exist to take the METARs.
                 MET.Instance.ProductsChanged += METARChanged;
+
+                // On the GUI thread, which owns the VSCS.
+                GuiThread.Run(() =>
+                {
+                    Monitor = new ATISMonitor(index => AllATIS.FirstOrDefault(x => x.Number == index + 1));
+                    Monitor.Start();
+                });
 
                 Network.OnlineATCChanged += Network_OnlineATCChanged;
 
@@ -568,6 +578,9 @@ namespace ATISPlugin
                 // so try again on the replacement.
                 await AFV.AddOrUpdateATISBot(atb.Audio, atb.ATISIndex, atb.Callsign, atb.Frequency, atb.VisPoint, atb.Duration);
             }
+
+            // On air, so the VSCS can monitor it.
+            ATISMonitor.OnAir[atb.ATISIndex] = new OnAirATIS(atb.ATISIndex, atb.Callsign, atb.Frequency, atb.VisPoint);
         }
 
         // Network and validation errors are thrown elsewhere in vatSys, only a

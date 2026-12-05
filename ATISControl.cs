@@ -737,6 +737,8 @@ namespace ATISPlugin
 
             LoopTimer.Stop();
 
+            ATISMonitor.OnAir.TryRemove(Index, out _);
+
             try
             {
                 await AFV.RemoveATISBot(Index);
