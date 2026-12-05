@@ -963,12 +963,18 @@ namespace ATISPlugin
         }
 
         // Puts the saved ATIS live, unchanged, when the controller chooses to broadcast it. Cancelling the suggestions
-        // then leaves it live. With a manual recording there's no audio for it, so only its text is published.
+        // then leaves it live. It has no recording, so it's read with text to speech: the chosen voice, or the first
+        // installed one when the controller records their own (they can go back to recording for the next ATIS).
+        // Only with no voice installed at all is just its text published.
         private void PublishSavedATIS()
         {
             try
             {
-                if (VoiceName == Plugin.ManualVoiceName || InstalledVoice == null)
+                var voice = InstalledVoice ?? SpeechSynth.GetInstalledVoices().FirstOrDefault();
+
+                if (voice != null) VoiceName = voice.VoiceInfo.Name;
+
+                if (voice == null)
                 {
                     Network.UpdateATIS(Index, ID, GetInfo());
 
