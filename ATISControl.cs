@@ -473,7 +473,6 @@ namespace ATISPlugin
             TimedSuggestionsMade.Clear();
             RunwayChangeAlerted = null;
             SuggestedMode = null;
-            LinkedReasons.Clear();
             TimedModesInPeriod = null;
             LinkedModeSuggestions.Clear();
             FrequencyDisplay = null;
@@ -582,7 +581,6 @@ namespace ATISPlugin
             SuggestedLines.Clear();
 
             SuggestedMode = null;
-            LinkedReasons.Clear();
 
             TimedSuggestionsMade.Clear();
 
@@ -777,7 +775,6 @@ namespace ATISPlugin
             SuggestedLines.Clear();
 
             SuggestedMode = null;
-            LinkedReasons.Clear();
 
             SavedLetter = null;
         }
@@ -1213,10 +1210,6 @@ namespace ATISPlugin
             return added;
         }
 
-        // Why a field was suggested from another airport's ATIS, by field name (MODE for a runway mode), e.g.
-        // "YPPH ATIS K (ozserver): RWY 03". Cleared with the suggestions.
-        public Dictionary<string, string> LinkedReasons { get; } = new Dictionary<string, string>();
-
         // Suggests adding or removing AutoAdd text that depends on another airport's ATIS as that ATIS changes (e.g.
         // YPJT's wake turbulence caution while YPPH uses runway 03). Nothing while that ATIS isn't known, so losing
         // it doesn't take the text away. Each change is suggested once until the next save.
@@ -1253,12 +1246,7 @@ namespace ATISPlugin
 
                 if (applies == null || applies.Value == EditorWindow.ContainsPreset(current, text)) continue;
 
-                if (SuggestTimed(line, EditorWindow.TogglePreset(current, text)))
-                {
-                    LinkedReasons[line.Name] = AirportCondition.Reason(autoAdd.Airport, autoAdd.AirportField);
-
-                    added = true;
-                }
+                if (SuggestTimed(line, EditorWindow.TogglePreset(current, text))) added = true;
             }
 
             return added;
@@ -1466,10 +1454,6 @@ namespace ATISPlugin
             SuggestModeAutoAdds(presetAirport, best.Name);
 
             SuggestedMode = best.Name;
-
-            var linkedMode = new[] { best, current }.FirstOrDefault(x => x != null && x.IsLinked);
-
-            if (linkedMode != null) LinkedReasons["MODE"] = AirportCondition.Reason(linkedMode.Airport, linkedMode.AirportField);
 
             SuggestionsVersion++;
 
