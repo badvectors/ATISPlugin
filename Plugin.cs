@@ -103,6 +103,8 @@ namespace ATISPlugin
         private static Timer TimedUpdatesTimer { get; set; } = new Timer();
         // Checks often enough for a METAR source's interval (e.g. 150 seconds) to be kept, not rounded up to minutes.
         private static Timer MetarSourceTimer { get; set; } = new Timer();
+        // Runs only while a Zulu ATIS contact that has changed is given time to settle.
+        private static Timer ZuluContactTimer { get; set; } = new Timer();
         public static ConcurrentQueue<ATISAudio> ToBroadcast { get; } = new ConcurrentQueue<ATISAudio>();
 
         // vatSys encodes bot audio with a single shared Opus encoder that is not
@@ -198,6 +200,10 @@ namespace ATISPlugin
                 MetarSourceTimer.Interval = TimeSpan.FromSeconds(15).TotalMilliseconds;
                 MetarSourceTimer.AutoReset = true;
                 MetarSourceTimer.Start();
+
+                ZuluContactTimer.Elapsed += Network_OnlineATCChanged;
+                ZuluContactTimer.Interval = TimeSpan.FromSeconds(2).TotalMilliseconds;
+                ZuluContactTimer.AutoReset = false;
 
                 // Only once the ATIS exist to take the METARs.
                 MET.Instance.ProductsChanged += METARChanged;
@@ -537,7 +543,8 @@ namespace ATISPlugin
             CheckZuluContacts();
         }
 
-        // Raised off the GUI thread as controllers log on and off. The minute timer checks as well.
+        // Raised off the GUI thread as controllers log on and off, and with each of their position updates. The
+        // minute timer and the timer for a contact that's settling check as well.
         private void Network_OnlineATCChanged(object sender, EventArgs e)
         {
             try
@@ -550,14 +557,35 @@ namespace ATISPlugin
             }
         }
 
-        // Suggests a new contact on any Zulu ATIS whose best online station has changed.
+        // Updates the contact on any Zulu ATIS whose best online station has changed, once it stays that way. Only
+        // one that needs the controller opens the editor or plays the sound.
         private void CheckZuluContacts()
         {
             try
             {
                 foreach (var atis in AllATIS)
                 {
-                    if (atis.CheckZuluContact()) OnMETARUpdate(atis.Number, true);
+                    // Including the edits in a window that's been closed, which it still has when opened again.
+                    var editor = Editor != null && !Editor.IsDisposed && Editor.Number == atis.Number ? Editor : null;
+
+                    switch (atis.CheckZuluContact(DateTime.UtcNow, editor?.PendingZulu))
+                    {
+                        case ATISControl.ZuluCheck.Waiting:
+                            if (!Disposed) ZuluContactTimer.Start();
+                            break;
+                        case ATISControl.ZuluCheck.Suggested:
+                            OnMETARUpdate(atis.Number, true);
+                            break;
+                        // Neither is anything for the controller to act on: an open editor just shows the text.
+                        case ATISControl.ZuluCheck.Saved:
+                            editor?.SetPendingZulu(null);
+                            OnMETARUpdate(atis.Number, false);
+                            break;
+                        case ATISControl.ZuluCheck.Unsaved:
+                            editor?.SetPendingZulu(atis.ZuluUnsaved);
+                            OnMETARUpdate(atis.Number, false);
+                            break;
+                    }
                 }
             }
             catch (Exception ex)
@@ -877,6 +905,9 @@ namespace ATISPlugin
 
                 TimedUpdatesTimer.Stop();
                 TimedUpdatesTimer.Dispose();
+
+                ZuluContactTimer.Stop();
+                ZuluContactTimer.Dispose();
 
                 MetarSourceTimer.Stop();
                 MetarSourceTimer.Dispose();
