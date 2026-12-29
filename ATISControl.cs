@@ -484,6 +484,7 @@ namespace ATISPlugin
             ZuluBefore = null;
             ZuluFrequency = null;
             ZuluContact = null;
+            ZuluCandidateSince = null;
             ZuluContactsGiven.Clear();
             SavedATISRequest++;
             SavedATISPending = false;
@@ -1316,6 +1317,8 @@ namespace ATISPlugin
             if (ZuluBefore == null) ZuluBefore = new ZuluState { IsZulu = IsZulu, Frequency = ZuluFrequency, Contact = ZuluContact };
 
             IsZulu = !IsZulu;
+
+            ZuluCandidateSince = null;
         }
 
         // Back to how it was saved (e.g. Cancel after clicking Zulu).
@@ -1333,43 +1336,189 @@ namespace ATISPlugin
         // Every contact given this session, to find the one in the text after a suggestion is cancelled.
         public HashSet<string> ZuluContactsGiven { get; } = new HashSet<string>();
 
-        // Suggests a new contact for the Zulu ATIS when a better station in the airport's list logs on, or the one
-        // in use logs off. The wording around it is kept, including any edits. Not while a frequency is picked by hand.
-        public bool CheckZuluContact()
+        public enum ZuluCheck
         {
-            if (ICAO == null || !IsZulu || !string.IsNullOrWhiteSpace(ZuluFrequency)) return false;
+            // Nothing to change.
+            None,
 
-            var info = Zulu.GetInfo(ICAO);
+            // A different contact is online, but not for long enough yet: check again shortly.
+            Waiting,
 
-            if (info?.Contacts == null || !info.Contacts.Any()) return false;
+            // A new contact is suggested, for the controller to look at.
+            Suggested,
 
-            var contact = Zulu.FindContact(info);
+            // The saved ATIS has the right contact, updated here if it had to be, so nothing is pending any more.
+            Saved,
 
-            if (contact == ZuluContact) return false;
+            // The contact was changed in the text that isn't saved yet: ZuluUnsaved is that text now.
+            Unsaved
+        }
+
+        // How long a different contact has to stay before it's used. A controller changing frequency is off the
+        // air for a moment in between, which shouldn't reach the ATIS.
+        public static readonly TimeSpan ZuluSettleTime = TimeSpan.FromSeconds(10);
+
+        // The different contact last found (null for none online), and since when. No time when there isn't one.
+        private string ZuluCandidate { get; set; }
+        private DateTime? ZuluCandidateSince { get; set; }
+
+        public string ZuluUnsaved { get; private set; }
+
+        // Whether the contact now suggested was put into the controller's own unsaved edits.
+        private bool ZuluSuggestionEdited { get; set; }
+
+        // On AUTO, keeps the Zulu ATIS's contact up to date when a better station in the airport's list logs on, or
+        // the one in use logs off or changes frequency. A saved ATIS is updated, and broadcast again if it's on air,
+        // without telling the controller. It's only suggested when it needs them: nobody is online to contact, they
+        // have edits of their own waiting (pending, the editor's text not saved yet, null when there is none), or
+        // they record the voice themselves. The wording around the contact is always kept, and a contact they typed
+        // in themselves is left alone. Nothing is done while a frequency is picked by hand.
+        public ZuluCheck CheckZuluContact(DateTime utcNow, string pending)
+        {
+            var info = ICAO == null || !IsZulu || !string.IsNullOrWhiteSpace(ZuluFrequency) ? null : Zulu.GetInfo(ICAO);
 
             var line = Lines.FirstOrDefault(x => x.Name == "ZULU");
 
-            if (line == null) return false;
+            if (info?.Contacts == null || !info.Contacts.Any() || line == null)
+            {
+                ZuluCandidateSince = null;
 
-            var current = SuggestedLines.FirstOrDefault(x => x.Name == line.Name)?.Value ?? line.Value ?? string.Empty;
+                return ZuluCheck.None;
+            }
 
-            // The contact in the text now: the last one given, or an earlier one if that suggestion was cancelled.
-            var previous = new[] { ZuluContact, Zulu.ContactPlaceholder }.Concat(ZuluContactsGiven)
-                .FirstOrDefault(x => x != null && current.Contains(x));
+            var contact = Zulu.FindContact(info);
 
-            var value = previous != null
-                ? current.Replace(previous, contact ?? Zulu.ContactPlaceholder)
-                : Zulu.Fill(info.Text, contact);
+            var saved = line.Value ?? string.Empty;
+
+            var suggested = SuggestedLines.FirstOrDefault(x => x.Name == line.Name)?.Value;
+
+            var unsaved = !HasSaved || ZuluPending || string.IsNullOrWhiteSpace(saved);
+
+            var canUpdate = contact != null && !unsaved && VoiceName != Plugin.ManualVoiceName && InstalledVoice != null;
+
+            // With nothing waiting, it's the saved text that counts, such as after edits given a newer contact were
+            // cancelled.
+            if (canUpdate && pending == null && suggested == null) ZuluContact = ContactIn(saved, contact) ?? ZuluContact;
+
+            if (contact == ZuluContact)
+            {
+                ZuluCandidateSince = null;
+
+                return ZuluCheck.None;
+            }
+
+            if (ZuluCandidateSince == null || contact != ZuluCandidate)
+            {
+                ZuluCandidate = contact;
+                ZuluCandidateSince = utcNow;
+            }
+
+            if (utcNow - ZuluCandidateSince.Value < ZuluSettleTime) return ZuluCheck.Waiting;
+
+            ZuluCandidateSince = null;
+
+            // The editor holds a suggestion as if it had been typed in, so it isn't an edit unless it differs.
+            var edited = pending != null && pending != suggested || suggested != null && ZuluSuggestionEdited;
+
+            var current = edited || unsaved ? pending ?? suggested ?? saved : saved;
+
+            var previous = ContactIn(current, ZuluContact);
 
             ZuluContact = contact;
 
             if (contact != null) ZuluContactsGiven.Add(contact);
 
+            // The controller's own contact.
+            if (previous == null && !string.IsNullOrWhiteSpace(current)) return ZuluCheck.None;
+
+            var value = previous == null
+                ? Zulu.Fill(info.Text, contact)
+                : ContactPattern(previous).Replace(current, _ => contact ?? Zulu.ContactPlaceholder);
+
+            if (!unsaved && string.Equals(value, saved, StringComparison.OrdinalIgnoreCase))
+            {
+                return SuggestedLines.RemoveAll(x => x.Name == line.Name) > 0 || pending != null ? ZuluCheck.Saved : ZuluCheck.None;
+            }
+
+            if (canUpdate && !edited && UpdateZulu(line, value))
+            {
+                SuggestedLines.RemoveAll(x => x.Name == line.Name);
+
+                return ZuluCheck.Saved;
+            }
+
+            if (contact != null && unsaved && pending != null)
+            {
+                SuggestedLines.RemoveAll(x => x.Name == line.Name);
+
+                ZuluUnsaved = value;
+
+                return ZuluCheck.Unsaved;
+            }
+
+            if (value == (suggested ?? current)) return ZuluCheck.None;
+
             SuggestedLines.RemoveAll(x => x.Name == line.Name);
 
             SuggestedLines.Add(new ATISLine(line.Name, 0, line.Type, line.NameSpoken, line.NumbersGrouped, value, line.METARField));
 
+            ZuluSuggestionEdited = edited;
+
             SuggestionsVersion++;
+
+            return ZuluCheck.Suggested;
+        }
+
+        // Exactly this contact: not 125.0 where the text has 125.05.
+        private static Regex ContactPattern(string contact) => new Regex(Regex.Escape(contact) + @"(?!\d)");
+
+        // The contact in a Zulu text: the likely one, the placeholders, or any other given this session. Null if it
+        // has none of them.
+        private string ContactIn(string text, string likely) =>
+            new[] { likely, Zulu.ContactPlaceholder }.Concat(ZuluContactsGiven)
+                .FirstOrDefault(x => x != null && ContactPattern(x).IsMatch(text));
+
+        // Saves a new Zulu text and, if the ATIS is on air, broadcasts it. Unlike Save it isn't played to the
+        // controller, and the voice on air stays until the new one replaces it. False, with the ATIS as it was, if
+        // the voice can't be made.
+        private bool UpdateZulu(ATISLine line, string value)
+        {
+            var previousValue = line.Value;
+            var previousSpoken = ATISSpoken;
+
+            var looping = LoopTimer.Enabled;
+
+            // Not while the voice is being made. Broadcasting starts it again.
+            LoopTimer.Stop();
+
+            try
+            {
+                line.Value = value.ToUpper();
+
+                GenerateSpoken();
+
+                var stream = new MemoryStream();
+
+                SetContent(ATISSpoken, ref stream);
+
+                ATISStream = stream;
+            }
+            catch
+            {
+                line.Value = previousValue;
+
+                ATISSpoken = previousSpoken;
+
+                if (looping) LoopTimer.Start();
+
+                return false;
+            }
+
+            DateTimeUtc = DateTime.UtcNow;
+
+            GenerateAutoAudio(listen: false);
+
+            if (Broadcasting) BroadcastStart();
 
             return true;
         }

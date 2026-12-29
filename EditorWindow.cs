@@ -55,6 +55,22 @@ namespace ATISPlugin
         // First in the Zulu frequency list: fill the contact from the airport's online stations.
         private const string ZuluAuto = "AUTO";
 
+        // Every frequency listed so far, by its label, so that one picked by hand can still be used once it's gone.
+        private readonly Dictionary<string, Zulu.PickableFrequency> ZuluFrequencies = new Dictionary<string, Zulu.PickableFrequency>();
+
+        private bool LoadingZuluFrequencies { get; set; }
+
+        // The Zulu text not saved yet, or null when there is none.
+        public string PendingZulu => Saves.TryGetValue("ZULU", out var text) ? text : null;
+
+        // Null for none. Shown at the next refresh, without the colour of a suggestion.
+        public void SetPendingZulu(string text)
+        {
+            if (text == null) Saves.Remove("ZULU"); else Saves["ZULU"] = text;
+
+            TextBoxZulu.ForeColor = Colours.GetColour(Colours.Identities.InteractiveText);
+        }
+
         private void LoadZuluFrequencies()
         {
             if (ComboBoxZuluFrequency.Items == null) ComboBoxZuluFrequency.Items = new List<string>();
@@ -67,11 +83,23 @@ namespace ATISPlugin
             foreach (var frequency in Zulu.PickableFrequencies())
             {
                 ComboBoxZuluFrequency.Items.Add(frequency.Label);
+
+                ZuluFrequencies[frequency.Label] = frequency;
+            }
+
+            // One picked by hand stays picked when its controller changes frequency or logs off.
+            if (!string.IsNullOrWhiteSpace(ZuluFrequency) && !ComboBoxZuluFrequency.Items.Contains(ZuluFrequency))
+            {
+                ComboBoxZuluFrequency.Items.Add(ZuluFrequency);
             }
 
             var index = string.IsNullOrWhiteSpace(ZuluFrequency) ? 0 : ComboBoxZuluFrequency.Items.IndexOf(ZuluFrequency);
 
-            ComboBoxZuluFrequency.SelectedIndex = Math.Max(index, 0);
+            // Setting it raises the same event as the controller picking one, which would write the text again.
+            LoadingZuluFrequencies = true;
+
+            try { ComboBoxZuluFrequency.SelectedIndex = Math.Max(index, 0); }
+            finally { LoadingZuluFrequencies = false; }
         }
         public bool CanRecord => Edits == false && Control.Broadcasting == false ? true : false;
         private bool Initialized { get; set; }
@@ -2720,7 +2748,7 @@ namespace ATISPlugin
 
         private void ComboBoxZuluFrequency_SelectedIndexChanged(object sender, EventArgs e) => Safely("change the Zulu frequency", () =>
         {
-            if (ComboBoxZuluFrequency.SelectedIndex == -1) return;
+            if (LoadingZuluFrequencies || ComboBoxZuluFrequency.SelectedIndex == -1) return;
 
             var zuluFrequency = ComboBoxZuluFrequency.SelectedIndex == 0 ? null : ComboBoxZuluFrequency.Items[ComboBoxZuluFrequency.SelectedIndex];
 
@@ -2750,8 +2778,9 @@ namespace ATISPlugin
 
             // A frequency picked by hand, otherwise the first of the airport's contacts that's online. With
             // neither, {STATION} {FREQ} stay for the controller to fill in.
-            var frequency = string.IsNullOrWhiteSpace(ZuluFrequency) ? null
-                : Zulu.PickableFrequencies().FirstOrDefault(x => x.Label == ZuluFrequency);
+            Zulu.PickableFrequency frequency = null;
+
+            if (!string.IsNullOrWhiteSpace(ZuluFrequency)) ZuluFrequencies.TryGetValue(ZuluFrequency, out frequency);
 
             if (frequency != null)
             {
